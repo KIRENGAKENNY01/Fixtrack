@@ -1,0 +1,75 @@
+// FixTrack — Prisma schema (Module 1: Authentication & User Management).
+//
+// The connection URL lives in prisma7.config.ts (Prisma ORM 7 keeps it out of
+// the schema) and is read from DATABASE_URL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  FACILITY_MANAGER
+  TECHNICIAN
+  REQUESTER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+/// A FixTrack account. `password` always holds a bcrypt hash.
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  firstName      String     @db.VarChar(100)
+  lastName       String     @db.VarChar(100)
+  email          String     @unique @db.VarChar(255)
+  password       String     @db.VarChar(255)
+  phoneNumber    String?    @db.VarChar(32)
+  role           UserRole   @default(REQUESTER)
+  status         UserStatus @default(ACTIVE)
+  profileImage   String?    @db.VarChar(2048)
+  emailVerified  Boolean    @default(false)
+  lastLoginAt    DateTime?  @db.Timestamptz(3)
+  /// Set when the account is soft-deleted; never returned to clients.
+  deletedAt      DateTime?  @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+
+  refreshTokens RefreshToken[]
+
+  @@index([role, status])
+  @@index([status, createdAt])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+/// One row per issued refresh token. Only the SHA-256 hash is stored, so a
+/// database leak does not hand out usable tokens.
+model RefreshToken {
+  id                  String    @id @default(uuid()) @db.Uuid
+  /// Hex SHA-256 of the raw token.
+  tokenHash           String    @unique @db.VarChar(64)
+  userId              String    @db.Uuid
+  expiresAt           DateTime  @db.Timestamptz(3)
+  /// Set on rotation, logout, password change or account suspension.
+  revokedAt           DateTime? @db.Timestamptz(3)
+  /// Hash of the token issued in place of this one (rotation chain).
+  replacedByTokenHash String?   @db.VarChar(64)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
